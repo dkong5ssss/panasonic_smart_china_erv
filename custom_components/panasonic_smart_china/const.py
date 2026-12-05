@@ -172,16 +172,33 @@ CABINET_AIR_VOLUME_TO_PRESET = {
 
 CABINET_AIR_VOLUME_STEPS = [1, 2, 3, 4, 5]
 
+# Official 0800/CABINET-01..02 control_panel.js renders exactly four mode
+# buttons: 0 热交换 / 2 内循环 / 4 自动ECO / 6 静音. Index 1 (外循环) is an
+# empty slot in both read arrays; 3 睡眠 appears only in one read/display
+# array, has no button, and the cloud drops SET runningMode=3 (issue #13).
+# Keep 3 in the read map so a panel/remote-set sleep still displays, but do
+# not derive the writable map from it.
 CABINET_RUN_MODE_TO_OPTION = {
     0: RUN_MODE_HEAT_EXCHANGE,
-    1: RUN_MODE_EXTERNAL_CIRCULATION,
     2: RUN_MODE_INTERNAL_CIRCULATION,
     3: RUN_MODE_SLEEP,
     4: RUN_MODE_AUTO_ECO,
+    6: RUN_MODE_SILENT,
 }
 
 CABINET_OPTION_TO_RUN_MODE = {
-    option: mode for mode, option in CABINET_RUN_MODE_TO_OPTION.items()
+    RUN_MODE_HEAT_EXCHANGE: 0,
+    RUN_MODE_INTERNAL_CIRCULATION: 2,
+    RUN_MODE_AUTO_ECO: 4,
+    RUN_MODE_SILENT: 6,
+}
+
+# Silent mode locks the fan speed. The official page disables the speed
+# buttons and displays 1 for FY-70ZR1C (CABINET-01) and 2 for FY-50ZR1C
+# (CABINET-02); send the explicitly tested 1 so HA's optimistic speed and
+# the device agree (issue #13).
+CABINET_RUN_MODE_LINKED_CHANGES = {
+    6: {"airVo": 1},
 }
 
 # ERV-01 run modes from the official 0800/ERV-01 control_panel.js. There is
@@ -1105,6 +1122,7 @@ SUPPORTED_ERV_SUBTYPES = {
         "air_volume_steps": CABINET_AIR_VOLUME_STEPS,
         "run_mode_to_option": CABINET_RUN_MODE_TO_OPTION,
         "option_to_run_mode": CABINET_OPTION_TO_RUN_MODE,
+        "run_mode_linked_changes": CABINET_RUN_MODE_LINKED_CHANGES,
         "signature_keys": CABINET_SIGNATURE_KEYS,
         "extra_selects": (),
         "uses_status_all": True,

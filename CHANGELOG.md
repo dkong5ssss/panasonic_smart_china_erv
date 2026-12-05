@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.11.0
+
+- **修正 CABINET 柜机运行模式表（issue #13，感谢 @harrygreenlxgzx-lgtm）**：按官方 `0800/CABINET-01` / `CABINET-02` 控制页，可写模式收敛为 **0 热交换 / 2 内循环 / 4 自动ECO / 6 静音**。
+  - `1 外循环` 在两个官方读取数组里都是空位，协议不存在，已从读写表移除；
+  - `3 睡眠` 只保留在读取映射中用于状态显示（面板/遥控设过仍能显示），不再作为 HA 可写 preset；
+  - 新增 `6 静音`，切到静音时联动 `airVolume=1`（报告人在 FY-70ZR1C 实测通过；FY-50ZR1C 官方 UI 显示 2 档，暂统一 1 档，后续按反馈再按 `devSubTypeId` 分表）。
+- README 柜机模式说明同步修正；新增回归测试覆盖模式映射、睡眠只读和静音联动。
+- 其他协议（ERV-01 / LD5C / LD6C / MidERV / DCERV / NEWDCERV / SmallERV）不受影响。
+
 ## 1.10.0
 
 - **新增 ERV 协议（`devSubTypeId` 形如 `ERV-01`，FV-09ZVDH1C 等，issue #8）**。此前这类设备被签名打分误判为 CABINET：状态能读，但 SET 发到 `ADevSetStatusInfoFloorPlacedERV`，云端回 todoId、设备不执行。现在按松下官方 Web 控制页 `0800/ERV-01` 的协议：SET 走 `ADevSetStatusInfoERV`，身份字段放顶层、带 xtoken，每次发送完整 `setData`（255 保持、定时时分 127 保持），只改目标字段；运行模式 0 热交换 / 2 内循环 / 3 睡眠 / 4 自动ECO（无外循环），切睡眠时同时发 `airVolume=1`。
