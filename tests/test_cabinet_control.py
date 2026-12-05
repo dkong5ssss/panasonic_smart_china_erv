@@ -105,6 +105,82 @@ class CabinetCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Referer", coordinator._get_headers())
         self.assertIn("Referer", coordinator._get_headers(for_set=True))
 
+    def test_run_mode_presets_match_official_buttons(self):
+        coordinator = make_coordinator(const.DEVICE_SUBTYPE_CABINET, "CABINET-01")
+        self.assertEqual(
+            coordinator.preset_modes,
+            [
+                const.RUN_MODE_HEAT_EXCHANGE,
+                const.RUN_MODE_INTERNAL_CIRCULATION,
+                const.RUN_MODE_AUTO_ECO,
+                const.RUN_MODE_SILENT,
+            ],
+        )
+        self.assertNotIn(
+            const.RUN_MODE_EXTERNAL_CIRCULATION, coordinator.preset_modes
+        )
+        self.assertNotIn(const.RUN_MODE_SLEEP, coordinator.preset_modes)
+        self.assertEqual(
+            const.CABINET_OPTION_TO_RUN_MODE,
+            {
+                const.RUN_MODE_HEAT_EXCHANGE: 0,
+                const.RUN_MODE_INTERNAL_CIRCULATION: 2,
+                const.RUN_MODE_AUTO_ECO: 4,
+                const.RUN_MODE_SILENT: 6,
+            },
+        )
+
+    def test_sleep_remains_read_only_display(self):
+        coordinator = make_coordinator(const.DEVICE_SUBTYPE_CABINET, "CABINET-01")
+        coordinator._last_params = {**coordinator._last_params, "runM": 3}
+        self.assertEqual(coordinator.current_run_mode, const.RUN_MODE_SLEEP)
+        self.assertEqual(coordinator.preset_mode, const.RUN_MODE_SLEEP)
+        self.assertNotIn(const.RUN_MODE_SLEEP, coordinator.preset_modes)
+
+    async def test_sleep_cannot_be_written_from_ha(self):
+        coordinator = make_coordinator(const.DEVICE_SUBTYPE_CABINET, "CABINET-01")
+        posted = await self._send(
+            coordinator,
+            lambda: coordinator.async_set_preset_mode(const.RUN_MODE_SLEEP),
+        )
+        self.assertEqual(posted, [])
+
+    async def test_each_writable_mode_posts_its_official_value(self):
+        cases = (
+            (const.RUN_MODE_HEAT_EXCHANGE, 0),
+            (const.RUN_MODE_INTERNAL_CIRCULATION, 2),
+            (const.RUN_MODE_AUTO_ECO, 4),
+            (const.RUN_MODE_SILENT, 6),
+        )
+        for option, mode in cases:
+            coordinator = make_coordinator(
+                const.DEVICE_SUBTYPE_CABINET, "CABINET-01"
+            )
+            coordinator._last_params = {**coordinator._last_params, "runSta": 1}
+            posted = await self._send(
+                coordinator,
+                lambda selected=option: coordinator.async_set_preset_mode(selected),
+            )
+            self.assertEqual(len(posted), 1, option)
+            params = posted[0][1]["params"]
+            self.assertEqual(params["runningStatus"], 255, option)
+            self.assertEqual(params["runningMode"], mode, option)
+            expected_air_volume = 1 if option == const.RUN_MODE_SILENT else 255
+            self.assertEqual(params["airVolume"], expected_air_volume, option)
+
+    async def test_silent_forces_air_volume_one(self):
+        for subtype in ("CABINET-01", "CABINET-02", None):
+            coordinator = make_coordinator(const.DEVICE_SUBTYPE_CABINET, subtype)
+            coordinator._last_params = {**coordinator._last_params, "runSta": 1}
+            posted = await self._send(
+                coordinator,
+                lambda: coordinator.async_set_preset_mode(const.RUN_MODE_SILENT),
+            )
+            params = posted[0][1]["params"]
+            self.assertEqual(params["runningMode"], 6, subtype)
+            self.assertEqual(params["airVolume"], 1, subtype)
+            self.assertEqual(coordinator.percentage, 20, subtype)
+
     async def test_percentage_uses_five_cabinet_steps(self):
         coordinator = make_coordinator(const.DEVICE_SUBTYPE_CABINET, "CABINET-01")
         coordinator._last_params = {**coordinator._last_params, "runSta": 1}
