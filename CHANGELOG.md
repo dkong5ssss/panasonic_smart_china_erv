@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **新增 `smallErvSec` 协议（FV-25ZM2C 二代小型新风）**。云端没有 `ADevGetStatusSmallErvSec` 端点；这台机器在 DCERV 端点上返回完整 DCERV 字段表，所以以前运行时探测总是把它判成 DCERV，风量按 DCERV 的 0/1 两档解释：读回时低风（`airVo=1`）显示成高风，写入只会发 0 或 1，调不到这台机器的高风（3）；还会多出一批 DCERV 专属实体（传感器读数都是 127/255/65535 哨兵值）。现在按 `devSubTypeId` 固定协议：读写仍走 DCERV 端点，风量按 1=低 / 3=高，没有运行模式，传感器只保留室内温度和三个滤网剩余小时。
+- **固定协议机制**：协议表新增 `pin_by_dev_sub_type`，配合 `dev_sub_type_prefixes` 使用。命中的设备只请求这一个协议，不参与打分探测；其他设备也不会探测到它。已被判成 DCERV / SmallERV 的旧条目第一次轮询就迁移并写回配置，不用删掉集成重加。旧版本建出的 DCERV 专属实体会变成不可用，可以在实体列表里手动删除。
+- 其他协议不受影响。
+
 ## 1.11.0
 
 - **修正 CABINET 柜机运行模式表（issue #13，感谢 @harrygreenlxgzx-lgtm）**：按官方 `0800/CABINET-01` / `CABINET-02` 控制页，可写模式收敛为 **0 热交换 / 2 内循环 / 4 自动ECO / 6 静音**。
