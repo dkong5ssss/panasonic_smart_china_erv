@@ -32,6 +32,12 @@ DEVICE_SUBTYPE_DC_ERV = "DCERV"
 DEVICE_SUBTYPE_NEW_DC_ERV = "NEWDCERV"
 DEVICE_SUBTYPE_LD5C = "LD5C"
 DEVICE_SUBTYPE_LD6C = "LD6C"
+# smallErvSec (FV-25ZM2C, 2nd-gen mini ERV, category 0800). The cloud has no
+# ADevGetStatusSmallErvSec endpoint; the unit answers on the DCERV endpoints
+# with the full DCERV bean, so the score-based probe always picked DCERV and
+# showed the wrong air volume (airVo is 1=低 / 3=高 like SmallERV). The
+# protocol is pinned by devSubTypeId instead of probed.
+DEVICE_SUBTYPE_SMALL_ERV_SEC = "SMALLERVSEC"
 # CABINET-* (FY-50ZR1C etc.): cabinet-style floor-placed ERV. Control state
 # (runSta/runM/airVo/holM/windPath) lives only in the device-list statusAll
 # cache; live outdoor sensors come from ADevGetStatusMidERV. Ported from
@@ -365,6 +371,10 @@ CABINET_SIGNATURE_KEYS = {
 }
 
 SENSOR_KEYS_BY_SUBTYPE = {
+    # smallErvSec: indoor temperature from the wired controller plus the three
+    # filter countdowns in hours. Outdoor/supply/return AQ fields come back as
+    # 255/65535 sentinels on this unit, so they are not exposed.
+    DEVICE_SUBTYPE_SMALL_ERV_SEC: ("raTeC", "oaFilExTL", "saFilExTL", "raFilExTL"),
     DEVICE_SUBTYPE_DC_ERV: (
         "oaPMC",
         "saPMC",
@@ -1212,6 +1222,32 @@ SUPPORTED_ERV_SUBTYPES = {
         "signature_keys": DEHUMID_MID_ERV_SIGNATURE_KEYS,
         "extra_selects": (),
     },
+    DEVICE_SUBTYPE_SMALL_ERV_SEC: {
+        "label": "SmallERV-Sec (FV-25ZM2C)",
+        "get_url": "https://app.psmartcloud.com/App/ADevGetStatusDCERV",
+        "set_url": "https://app.psmartcloud.com/App/ADevSetStatusDCERV",
+        "default_params": DEFAULT_DC_ERV_PARAMS,
+        "control_params": DC_ERV_CONTROL_PARAMS,
+        "merge_current_status_for_control": True,
+        "single_field_commands": False,
+        "safe_control_keys": DC_ERV_SAFE_CONTROL_KEYS,
+        "preset_to_air_volume": SMALL_ERV_PRESET_TO_AIR_VOLUME,
+        "air_volume_to_preset": SMALL_ERV_AIR_VOLUME_TO_PRESET,
+        "air_volume_steps": SMALL_ERV_AIR_VOLUME_STEPS,
+        # No run modes on this unit (always heat exchange); the DCERV
+        # thresholds / custom supply-exhaust selects are not exposed.
+        "run_mode_to_option": {},
+        "option_to_run_mode": {},
+        "signature_keys": frozenset(),
+        "extra_selects": (),
+        "status_request_id": 1,
+        "status_ui_version": 4.0,
+        "set_request_id": 1,
+        # Only for devices whose cloud devSubTypeId is smallErvSec, and for
+        # those it is the only protocol probed (see erv._pinned_subtype).
+        "dev_sub_type_prefixes": ("SMALLERVSEC",),
+        "pin_by_dev_sub_type": True,
+    },
     DEVICE_SUBTYPE_DC_ERV: {
         "label": "DCERV-03",
         "get_url": "https://app.psmartcloud.com/App/ADevGetStatusDCERV",
@@ -1338,6 +1374,7 @@ SUPPORTED_ERV_CATEGORIES = {
 
 SUPPORTED_ERV_DEVICE_HINTS = {
     DEVICE_SUBTYPE_SMALL_ERV,
+    DEVICE_SUBTYPE_SMALL_ERV_SEC,
     DEVICE_SUBTYPE_MID_ERV,
     DEVICE_SUBTYPE_MID_ERV_DEHUMID,
     DEVICE_SUBTYPE_DC_ERV,

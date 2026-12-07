@@ -61,7 +61,10 @@ class PanasonicERVCoordinator(DataUpdateCoordinator[dict]):
         # runtime probe build dynamic endpoints for models not yet in
         # SUPPORTED_ERV_SUBTYPES instead of waiting for a release.
         self._dev_sub_type_id = device_config.get(CONF_DEV_SUB_TYPE_ID)
-        self._apply_protocol(self._device_subtype)
+        # Models pinned by devSubTypeId start on their own protocol even when
+        # an older release persisted a probed subtype, so entities are built
+        # for the right protocol before the first successful fetch.
+        self._apply_protocol(self._pinned_subtype() or self._device_subtype)
         self._last_params = self._default_params.copy()
         self._last_status_all_raw: dict = {}
         self._last_status_raw: dict = {}
@@ -464,6 +467,20 @@ class PanasonicERVCoordinator(DataUpdateCoordinator[dict]):
         sub_type = str(self._dev_sub_type_id or "").upper()
         return any(sub_type.startswith(prefix) for prefix in prefixes)
 
+    def _pinned_subtype(self) -> str | None:
+        """Return the protocol pinned to this device's devSubTypeId, if any.
+
+        Some models answer on another model's endpoints with that model's full
+        bean (smallErvSec on DCERV), so a score-based probe can never pick
+        them. Their protocol is chosen by devSubTypeId alone.
+        """
+        for subtype, protocol in SUPPORTED_ERV_SUBTYPES.items():
+            if protocol.get("pin_by_dev_sub_type") and protocol.get(
+                "dev_sub_type_prefixes"
+            ) and self._protocol_allowed_for_device(protocol):
+                return subtype
+        return None
+
     async def async_set_field(self, field: str, value: int) -> None:
         """Set a protocol field exposed through an auxiliary entity."""
         if not self.supports_control_field(field):
@@ -493,25 +510,32 @@ class PanasonicERVCoordinator(DataUpdateCoordinator[dict]):
     async def _fetch_status(self, *, _retried: bool = False):
         """Fetch the current ERV status."""
         seen_generation = self._account.generation
-        probe_order = [
-            subtype
-            for subtype in (self._device_subtype,)
-            if subtype in SUPPORTED_ERV_SUBTYPES
-        ]
-        for subtype in SUPPORTED_ERV_SUBTYPES:
-            if subtype not in probe_order:
-                probe_order.append(subtype)
-        probe_order = [
-            subtype
-            for subtype in probe_order
-            if subtype == self._device_subtype
-            or self._protocol_allowed_for_device(SUPPORTED_ERV_SUBTYPES[subtype])
-        ]
+        pinned_subtype = self._pinned_subtype()
+        if pinned_subtype:
+            # Pinned models never take part in the score-based probe.
+            probe_order = [pinned_subtype]
+        else:
+            probe_order = [
+                subtype
+                for subtype in (self._device_subtype,)
+                if subtype in SUPPORTED_ERV_SUBTYPES
+            ]
+            for subtype in SUPPORTED_ERV_SUBTYPES:
+                if subtype not in probe_order:
+                    probe_order.append(subtype)
+            probe_order = [
+                subtype
+                for subtype in probe_order
+                if subtype == self._device_subtype
+                or self._protocol_allowed_for_device(
+                    SUPPORTED_ERV_SUBTYPES[subtype]
+                )
+            ]
 
         # Unrecognized models (AUTO or unknown subtype with a vendor
         # devSubTypeId) get their own vendor endpoints probed last so status
         # reads work before a release adds the model (v1.7.7).
-        dynamic_protocol = self._dynamic_protocol()
+        dynamic_protocol = None if pinned_subtype else self._dynamic_protocol()
         dynamic_subtype = dynamic_protocol["label"] if dynamic_protocol else None
         if dynamic_subtype:
             probe_order.append(dynamic_subtype)
@@ -664,6 +688,10 @@ class PanasonicERVCoordinator(DataUpdateCoordinator[dict]):
                 )
                 self._apply_protocol(detected_subtype)
                 self._persist_detected_subtype(detected_subtype)
+        elif pinned_subtype:
+            # Entries probed as another subtype by an older release self-heal
+            # (no-op once the stored subtype matches).
+            self._persist_detected_subtype(pinned_subtype)
 
         self._last_params = merged
         self._remember_pre_sleep_state(merged)
